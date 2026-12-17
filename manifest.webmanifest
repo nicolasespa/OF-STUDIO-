@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "OF* Studio — Otra Forma",
+  "short_name": "OF* Studio",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ede9df",
+  "theme_color": "#ede9df",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
