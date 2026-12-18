@@ -1,0 +1,95 @@
+name: Publish OF Studio and Craft preview
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Reuse the tested Craft Engine build
+        id: reuse
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: designcraft-web-experiment
+          run-id: 50183516667
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/craft-build
+      - name: Check out the pinned upstream source and licenses
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/designcraft
+          ref: 017baaa827ee3b1b9df0668f988a6758d42712fe
+          path: upstream
+          persist-credentials: false
+      - name: Install Rust and Trunk if the original artifact expired
+        if: steps.reuse.outcome != 'success'
+        run: |
+          rustup toolchain install 1.96.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.96.1
+          rustup default 1.96.1
+          cargo install trunk --version 0.22.2 --locked
+      - name: Rebuild the pinned Craft Engine if necessary
+        if: steps.reuse.outcome != 'success'
+        working-directory: upstream/apps/designcraft-web
+        run: trunk build --release
+      - name: Assemble site without committing compiled binaries
+        env:
+          REUSE: ${{ steps.reuse.outcome }}
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/of-site"
+          mkdir -p "$site"
+          git archive HEAD | tar -x -C "$site"
+          rm -rf "$site/.github"
+          test -f "$site/index.html"
+          test -f "$site/sw.js"
+          if [ "$REUSE" = success ]; then
+            src="$(find "$RUNNER_TEMP/craft-build" -name index.html -print -quit)"
+            test -n "$src"
+            src="$(dirname "$src")"
+          else
+            src="upstream/dist/web"
+          fi
+          test -f "$src/index.html"
+          find "$src" -maxdepth 1 -name '*.wasm' | grep -q .
+          rm -rf "$site/craft-preview"
+          mkdir -p "$site/craft-preview"
+          cp -a "$src/." "$site/craft-preview/"
+          cp upstream/LICENSE-MIT upstream/LICENSE-APACHE upstream/NOTICE "$site/craft-preview/"
+          cp -a upstream/licenses "$site/craft-preview/licenses"
+          printf '%s\n' '017baaa827ee3b1b9df0668f988a6758d42712fe' > "$site/craft-preview/upstream-revision.txt"
+          touch "$site/.nojekyll"
+          du -sh "$site" "$site/craft-preview"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/of-site
+
+  deploy:
+    needs: build-site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
