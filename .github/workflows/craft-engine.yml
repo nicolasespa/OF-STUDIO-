@@ -5,33 +5,31 @@ on:
     paths: ['.github/workflows/craft-engine.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
-  build:
+  publish-preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: storytold/designcraft
-          path: upstream
-          persist-credentials: false
-      - name: Record upstream revision
-        run: git -C upstream rev-parse HEAD | tee upstream-revision.txt
-      - name: Rust and WASM target
-        run: |
-          rustup toolchain install 1.96.1 --profile minimal
-          rustup target add wasm32-unknown-unknown --toolchain 1.96.1
-          rustup default 1.96.1
-      - name: Install Trunk
-        run: cargo install trunk --version 0.22.2 --locked
-      - name: Compile web editor
-        working-directory: upstream/apps/designcraft-web
-        run: trunk build --release
-      - uses: actions/upload-artifact@v4
+          ref: main
+      - uses: actions/download-artifact@v4
         with:
           name: designcraft-web-experiment
-          path: |
-            upstream/dist/web/
-            upstream-revision.txt
-          if-no-files-found: error
+          run-id: 50183516667
+          github-token: ${{ github.token }}
+          path: /tmp/craft-preview
+      - name: Publish isolated preview
+        run: |
+          set -e
+          src="$(find /tmp/craft-preview -name index.html -print -quit)"
+          test -n "$src"
+          mkdir -p craft-preview
+          cp -a "$(dirname "$src")/." craft-preview/
+          touch craft-preview/.nojekyll
+          git config user.name 'OF Studio CI'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add craft-preview
+          git diff --cached --quiet || git commit -m 'Publish isolated Craft Engine preview'
+          git push origin HEAD:main
